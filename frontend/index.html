@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIVAC-AL — Pontos de Vacinação em Alagoas</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; background: #f3f6f9; color: #1f2937; }
+    header { background: #0f766e; color: #fff; padding: 20px; text-align: center; }
+    header p { margin: 6px 0 0; font-size: 14px; opacity: 0.95; }
+    .container { max-width: 920px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+    h2 { margin-top: 0; font-size: 18px; color: #0f766e; }
+    .filtro-linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    select, input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px; }
+    select, input { flex: 1; min-width: 180px; }
+    button { background: #0f766e; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #115e59; }
+    .grid-pontos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+    .ponto-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; background: #f8fafc; }
+    .ponto-card h3 { margin: 0 0 6px; font-size: 16px; color: #0f172a; }
+    .ponto-card p { margin: 4px 0; font-size: 14px; }
+    .vacinas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .badge { background: #ccfbf1; color: #115e59; padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: bold; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .msg { margin-top: 10px; font-size: 14px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SIVAC-AL — Pontos de Vacinação</h1>
+    <p>Consulta de unidades e imunizantes nos municípios de Alagoas</p>
+  </header>
+
+  <div class="container">
+    <!-- Consulta por cidade -->
+    <section class="card">
+      <h2>1. Buscar Pontos por Cidade</h2>
+      <div class="filtro-linha">
+        <select id="selectCidade">
+          <option value="">Carregando cidades...</option>
+        </select>
+        <button id="btnBuscar" type="button">Buscar Pontos</button>
+      </div>
+      <div id="infoCidade" class="msg"></div>
+      <div id="listaPontos" class="grid-pontos"></div>
+    </section>
+
+    <!-- Cadastro rápido de novo posto -->
+    <section class="card">
+      <h2>2. Cadastrar Novo Ponto de Vacinação</h2>
+      <form id="formNovoPonto">
+        <div class="form-grid">
+          <input type="text" id="nome" placeholder="Nome da UBS (ex.: UBS Galba Novaes)" required />
+          <input type="text" id="cidade" placeholder="Cidade (ex.: Maceió)" required />
+          <input type="text" id="bairro" placeholder="Bairro (ex.: Farol)" required />
+          <input type="text" id="endereco" placeholder="Endereço completo" required />
+          <input type="text" id="horario" placeholder="Horário (ex.: 08:00 às 17:00)" required />
+          <input type="text" id="vacinas" placeholder="Vacinas separadas por vírgula (ex.: Influenza, COVID-19)" />
+        </div>
+        <div style="margin-top: 12px;">
+          <button type="submit">Salvar Ponto</button>
+        </div>
+      </form>
+      <div id="msgCadastro" class="msg"></div>
+    </section>
+  </div>
+
+  <script>
+    const API_URL = "http://127.0.0.1:8000";
+    const selectCidade = document.getElementById("selectCidade");
+    const btnBuscar = document.getElementById("btnBuscar");
+    const listaPontos = document.getElementById("listaPontos");
+    const infoCidade = document.getElementById("infoCidade");
+    const formNovoPonto = document.getElementById("formNovoPonto");
+    const msgCadastro = document.getElementById("msgCadastro");
+
+    async function carregarCidades() {
+      try {
+        const res = await fetch(`${API_URL}/cities`);
+        const cidades = await res.json();
+        selectCidade.innerHTML = "";
+
+        cidades.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = `${c.nome} (${c.regiao_saude})`;
+          selectCidade.appendChild(opt);
+        });
+
+        if (cidades.length > 0) {
+          buscarPontosPorCidade(cidades[0].id);
+        }
+      } catch (err) {
+        selectCidade.innerHTML = `<option value="">Erro ao conectar na API</option>`;
+        infoCidade.textContent = "Verifique se o servidor uvicorn está rodando em http://127.0.0.1:8000";
+      }
+    }
+
+    async function buscarPontosPorCidade(cityId) {
+      if (!cityId) return;
+      listaPontos.innerHTML = "Carregando...";
+      infoCidade.textContent = "";
+
+      try {
+        const res = await fetch(`${API_URL}/vaccination-points/${cityId}`);
+        const data = await res.json();
+
+        infoCidade.textContent = `Cidade: ${data.city.nome} — IBGE: ${data.city.codigo_ibge}`;
+        renderizarPontos(data.vaccination_points);
+      } catch (err) {
+        listaPontos.innerHTML = "";
+        infoCidade.textContent = "Não foi possível carregar os pontos desta cidade.";
+      }
+    }
+
+    function renderizarPontos(pontos) {
+      if (!pontos || pontos.length === 0) {
+        listaPontos.innerHTML = "<p>Nenhum ponto de vacinação cadastrado para esta cidade ainda.</p>";
+        return;
+      }
+
+      listaPontos.innerHTML = pontos.map((p) => {
+        const badges = (p.vacinas_disponiveis || [])
+          .map((v) => `<span class="badge">${v}</span>`)
+          .join("");
+
+        return `
+          <div class="ponto-card">
+            <h3>${p.nome}</h3>
+            <p><strong>Bairro:</strong> ${p.bairro}</p>
+            <p><strong>Endereço:</strong> ${p.endereco}</p>
+            <p><strong>Horário:</strong> ${p.horario}</p>
+            <div class="vacinas">${badges}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    btnBuscar.addEventListener("click", () => {
+      buscarPontosPorCidade(selectCidade.value);
+    });
+
+    selectCidade.addEventListener("change", () => {
+      buscarPontosPorCidade(selectCidade.value);
+    });
+
+    formNovoPonto.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msgCadastro.textContent = "Salvando...";
+
+      const vacinasTexto = document.getElementById("vacinas").value;
+      const vacinasLista = vacinasTexto
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+
+      const payload = {
+        nome: document.getElementById("nome").value.trim(),
+        cidade: document.getElementById("cidade").value.trim(),
+        bairro: document.getElementById("bairro").value.trim(),
+        endereco: document.getElementById("endereco").value.trim(),
+        horario: document.getElementById("horario").value.trim(),
+        vacinas_disponiveis: vacinasLista,
+      };
+
+      try {
+        const res = await fetch(`${API_URL}/pontos`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          throw new Error("Erro ao cadastrar");
+        }
+
+        msgCadastro.textContent = "Ponto cadastrado com sucesso!";
+        formNovoPonto.reset();
+
+        if (selectCidade.value) {
+          buscarPontosPorCidade(selectCidade.value);
+        }
+      } catch (err) {
+        msgCadastro.textContent = "Erro ao cadastrar o ponto. Confira os campos e tente novamente.";
+      }
+    });
+
+    carregarCidades();
+  </script>
+</body>
+</html>
